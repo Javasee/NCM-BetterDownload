@@ -2,13 +2,13 @@
 
 **网易云音乐版** | [QQ 音乐版](https://github.com/xiaoming6680/QQM-BetterDownload)
 
-<img src="docs/images/cover.jpg" alt="BetterDownload 网易云音乐版：自动解锁下载的 VIP 歌曲" width="880">
+<img src="docs/images/cover.jpg" alt="BetterDownload 网易云音乐版：下载的 NCM 自动转成音频文件" width="880">
 
 # BetterDownload
 
-**下载的 VIP 歌曲，自动变成在哪都能播放的音乐文件。**
+**网易云下载的 NCM，自动转成通用的音频文件。**
 
-网易云下载完成后，BetterDownload 在本地把加密的 NCM 还原成原始 FLAC / MP3 / M4A，<br>
+网易云下载完成后，BetterDownload 在本地把 NCM 转成原始的 FLAC / MP3 / M4A，<br>
 封面和歌曲信息一并写进文件。不用手动操作，原音质和原文件都保留。
 
 [下载](https://github.com/xiaoming6680/NCM-BetterDownload/releases) · [更新记录](CHANGELOG.md) · [问题反馈](https://github.com/xiaoming6680/NCM-BetterDownload/issues)
@@ -17,7 +17,7 @@
 
 ## 为什么需要它
 
-网易云下载的 VIP 歌曲是加密的 `.ncm` 文件，只能在网易云里播放。想放到车机、手机或其他播放器里，或者整理自己的音乐库，就得一首首找工具转换。
+网易云下载的部分歌曲是 `.ncm` 文件，只能在网易云里播放。想用其他播放器听，或者整理自己的音乐库，就得一首首找工具转换。
 
 BetterDownload 把这一步交给插件：歌曲下载完，转换就已经做好了。
 
@@ -25,7 +25,7 @@ BetterDownload 把这一步交给插件：歌曲下载完，转换就已经做�
 
 ```mermaid
 flowchart LR
-    A["在网易云下载 VIP 歌曲"] --> B["得到加密的 .ncm"]
+    A["在网易云下载歌曲"] --> B["得到 .ncm 文件"]
     B --> C["BetterDownload<br>在本地自动转换"]
     C --> D["unlock 文件夹<br>FLAC / MP3 / M4A + 封面与歌曲信息"]
 ```
@@ -80,13 +80,14 @@ D:/CloudMusic/VipSongsDownload/歌手/歌曲.ncm
 
 ## 安装
 
-BetterDownload 是一个 BetterNCM 插件。BetterNCM 是网易云音乐 PC 版的开源插件管理器，装上后网易云里会多出一个插件商店。已经装过 BetterNCM，从第 3 步开始。
+BetterDownload 是一个 BetterNCM 插件，需要手动安装。BetterNCM 是网易云音乐 PC 版的开源插件管理器。已经装过 BetterNCM，从第 2 步开始。
 
-1. **安装 BetterNCM**：下载并运行 [BetterNCM 安装器](https://github.com/std-microblock/BetterNCM-Installer/releases)，点“安装”。
-2. **打开插件商店**：重启网易云，点右上角设置图标下方的 BetterNCM 图标。第一次打开会显示欢迎页，点“开始使用 BetterNCM”。
-3. **安装 BetterDownload**：点插件列表顶部、排序按钮左边的放大镜，搜索 **BetterDownload**，点卡片右侧的下载按钮，再点底部的“重启”。插件默认启用，之后正常下载歌曲即可。
+1. **安装 BetterNCM**：下载并运行 [BetterNCM 安装器](https://github.com/std-microblock/BetterNCM-Installer/releases)，点“安装”，然后重启网易云。
+2. **下载插件**：从 [Releases](https://github.com/xiaoming6680/NCM-BetterDownload/releases/latest) 下载 `BetterDownload-版本号.plugin`。
+3. **放进插件文件夹**：点网易云右上角设置图标下方的 BetterNCM 图标（第一次打开会显示欢迎页，点“开始使用 BetterNCM”），再点“打开插件文件夹”，把 `.plugin` 文件放进去。默认位置是 `C:\betterncm\plugins`。
+4. **重启生效**：点“重启并重载插件”。插件默认启用，之后正常下载歌曲即可。
 
-商店里的版本可能比 Releases 晚几天。想马上用最新版，从 [Releases](https://github.com/xiaoming6680/NCM-BetterDownload/releases) 下载 `.plugin` 文件，放进 BetterNCM 的插件文件夹（默认 `C:\betterncm\plugins`），再重启网易云。
+**更新**：BetterDownload 已不在 BetterNCM 插件商店上架，新版本只在 Releases 发布。更新时先删除插件文件夹里旧版 BetterDownload 的 `.plugin` 文件，再放入新版并重启。
 
 需要 Windows、BetterNCM 1.3.3 或更新版本、网易云音乐 3.x 或旧版 2.10.x（2.10.2 起）。转换程序使用 .NET Framework 4.6.2 或更新版本，Windows 10 / 11 已自带。实测网易云 3.1.37 + BetterNCM 1.3.4、网易云 2.10.13 + BetterNCM 1.3.3 可用。另一台电脑上的网易云 3.1.40（2026 年 9 月的最新版）也能正常使用 BetterNCM。
 
@@ -96,13 +97,13 @@ BetterDownload 是一个 BetterNCM 插件。BetterNCM 是网易云音乐 PC 版�
 重新运行 BetterNCM 安装器，点“卸载”，网易云就能恢复正常。也可以直接删除网易云安装目录里的 `msimg32.dll`。
 
 **还在用旧版网易云 2.10，能用吗？**
-可以，0.7.0 起支持 2.10.2 及以上，用法和新版一样。BetterNCM 1.3.3 自带的插件商店源可能加载失败，在商店设置里换一个源即可。
+可以，0.7.0 起支持 2.10.2 及以上，用法和新版一样。
 
 **用“臻音全景声”下载的歌，转出来的 M4A 放不了？**
 臻音全景声是三维菁彩声（Audio Vivid）格式，多数播放器和车机还不支持，卡片上也会提示。插件照样把它原样取出，封面、歌曲信息和歌词都在。想在别的设备上播放，在网易云“设置 → 音质与下载 → 音质下载设置”里改成“超清母带”或更低一档再下载。
 
 **下载完成后没有出现卡片？**
-这首歌可能本来就是普通 FLAC / MP3，不需要解锁；也可能弹出时机被设成了“仅出错”或“不显示”。
+这首歌可能本来就是普通 FLAC / MP3，不需要转换；也可能弹出时机被设成了“仅出错”或“不显示”。
 
 **以前下载的歌能转换吗？**
 可以。打开设置页，点“转换已有下载”里的“查找并转换”。
@@ -144,14 +145,14 @@ $env:NBD_BROWSER_CHANNEL = 'msedge'
 node scripts/ui-check.cjs
 ```
 
-宣传视频和封面的源文件在 `promo/`，同样用 Playwright 渲染，结果写入 `build/promo/`。另外需要 ffmpeg（可以 `pip install imageio-ffmpeg`）；配乐由 `promo/music.py`（宣传片）和 `promo/music_update.py`（0.6 更新视频）合成，共用 `promo/sound.py` 里的乐器与混音，需要 Python 和 numpy、scipy、soundfile。商店预览图和 README 封面的源文件是 `promo/preview.html`，`--preview` 渲染后直接写入 `plugin/preview.jpg` 和 `docs/images/cover.jpg`。
+宣传视频和封面的源文件在 `promo/`，同样用 Playwright 渲染，结果写入 `build/promo/`。另外需要 ffmpeg（可以 `pip install imageio-ffmpeg`）；配乐由 `promo/music.py`（宣传片）和 `promo/music_update.py`（0.6 更新视频）合成，共用 `promo/sound.py` 里的乐器与混音，需要 Python 和 numpy、scipy、soundfile。插件预览图和 README 封面的源文件是 `promo/preview.html`，`--preview` 渲染后直接写入 `plugin/preview.jpg` 和 `docs/images/cover.jpg`。
 
 ```powershell
 node promo/render.cjs             # 横屏视频
 node promo/render.cjs --vertical  # 竖屏视频
 node promo/render.cjs --update    # 0.6 更新视频（竖屏）
 node promo/render.cjs --cover     # B站和抖音封面（--cover update 只渲染 0.6 的）
-node promo/render.cjs --preview   # 商店预览图和 README 封面
+node promo/render.cjs --preview   # 插件预览图和 README 封面
 node promo/render.cjs --douyin    # 0.7 抖音图文（3:4）
 ```
 

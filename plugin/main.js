@@ -359,7 +359,7 @@
         @keyframes nbd-pulse{50%{box-shadow:0 0 0 7px rgba(122,140,255,0)}}
         @media(prefers-reduced-motion:reduce){.nbd-settings *,.nbd-settings *::before,.nbd-settings *::after{animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
         @media(max-width:520px){.nbd-settings{padding:24px 18px}.nbd-settings .nbd-row{flex-wrap:wrap}}
-        </style><header class="nbd-head nbd-in" style="--i:0"><div class="nbd-logo">${window.NBDProgressCard.mark}</div><div><h2>BetterDownload<span class="nbd-version">v${plugin.manifest.version}</span></h2><p>自动解锁下载的 VIP 歌曲，保留原音质。</p></div></header>
+        </style><header class="nbd-head nbd-in" style="--i:0"><div class="nbd-logo">${window.NBDProgressCard.mark}</div><div><h2>BetterDownload<span class="nbd-version">v${plugin.manifest.version}</span></h2><p>下载的 NCM 自动转成音频文件，保留原音质。</p></div></header>
         <div class="nbd-panel nbd-in" style="--i:1"><div class="nbd-row"><span data-dot></span><div class="nbd-copy"><div data-status role="status"></div><small data-count></small></div><button class="nbd-switch" data-toggle role="switch" aria-checked="true" aria-label="启用 BetterDownload"><span></span></button></div>
         <div class="nbd-row"><span class="nbd-glyph">${ICON.search}</span><div class="nbd-copy"><div>转换已有下载</div><small data-scan-note role="status"></small></div><button data-scan>查找并转换</button></div></div>
         <div data-detail></div>

@@ -7,7 +7,7 @@
 1. 修改代码后同步递增 `plugin/manifest.json` 和 `package.json` 版本。
 2. 推送 `main`，等待 `Build and test plugin` 工作流通过。工作流编译程序、验证依赖哈希、运行测试并生成源码包。
 3. 下载 `BetterDownload` artifact。`dist/build-info.json` 记录对应源码提交与构建地址，`dist/SHA256SUMS.txt` 记录产物哈希。
-4. 商店同步源码仓库的 `plugin/` 目录。构建是确定性的，本地 `npm run build` 与 Actions 编出的 `worker.exe` 逐字节相同；源码改动后把重新构建的程序和源码一起提交：
+4. 构建是确定性的，本地 `npm run build` 与 Actions 编出的 `worker.exe` 逐字节相同；源码改动后把重新构建的程序和源码一起提交：
 
 ```powershell
 git add -f plugin/worker.exe plugin/TagLibSharp.dll
@@ -32,23 +32,9 @@ git push
 - 普通 FLAC / MP3 不触发转换。
 - 卡片闲置后完全退出，点击文件夹或窗口失焦后不会卡住。
 
-## BetterNCM 商店投稿
+## 分发渠道
 
-遵循[官方投稿流程](https://github.com/BetterNCM/BetterNCM-Plugins#插件提交及更新)与[上架准则](https://github.com/std-microblock/chromatic/wiki/插件商店上架插件方式及准则)。原生工作程序使用 Actions 编译，插件目录中保留运行文件、预览图与必要许可证。
-
-向官方库 `plugins-list/ncm-better-download.json` 提交以下登记内容：
-
-```json
-{
-  "name": "BetterDownload",
-  "repo": "xiaoming6680/NCM-BetterDownload",
-  "branch": "main",
-  "subpath": "/plugin",
-  "author": "XIAOMING6680"
-}
-```
-
-PR 附对应源码 commit、Actions run 和真实客户端验收结果。初次上架经维护者审核后，官方脚本会定期检查 manifest 版本更新。投稿正文草稿见 [STORE-PR.md](STORE-PR.md)。
+2026-11-06，BetterNCM 官方源因法律风险移除了本插件，维护者说明不再收录此类插件，后续不再向官方源投稿。新版本只通过 GitHub Releases 分发，用户按 README 手动安装。
 
 ## 本地维护工具
 
