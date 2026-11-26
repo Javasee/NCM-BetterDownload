@@ -11,7 +11,7 @@ if ($Release) {
 }
 $compiler = @(& (Join-Path $PSScriptRoot 'restore-compiler.ps1'))[-1]
 # /deterministic: identical source gives an identical worker.exe on any machine. winexe: no console window can appear.
-& $compiler /nologo /deterministic /debug- /target:winexe /platform:anycpu /optimize+ /reference:System.Web.Extensions.dll "/reference:$pluginDir/TagLibSharp.dll" "/out:$pluginDir/worker.exe" (Join-Path $projectRoot 'src/Worker.cs') (Join-Path $projectRoot 'src/Metadata.cs')
+& $compiler /nologo /deterministic /debug- /target:winexe /platform:anycpu /optimize+ /reference:System.Web.Extensions.dll /reference:Microsoft.VisualBasic.dll "/reference:$pluginDir/TagLibSharp.dll" "/out:$pluginDir/worker.exe" (Join-Path $projectRoot 'src/Worker.cs') (Join-Path $projectRoot 'src/Metadata.cs')
 if ($LASTEXITCODE -ne 0) { throw 'C# 编译失败。' }
 & (Join-Path $PSScriptRoot 'check-release.ps1') -Release:$Release
 $dist = Join-Path $projectRoot 'dist'

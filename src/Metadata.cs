@@ -11,6 +11,37 @@ namespace NcmBetterDownload {
         static string Text(Dictionary<string, object> data, string key) {
             object value; return data.TryGetValue(key, out value) && value != null ? Convert.ToString(value) : "";
         }
+        // Windows-legal name for one path segment: no reserved characters, no trailing dots or spaces.
+        static string Clean(string text, int limit) {
+            var kept = new StringBuilder();
+            foreach (char c in text) if (c >= 32 && c != '<' && c != '>' && c != ':' && c != '"' && c != '/' && c != '\\' && c != '|' && c != '?' && c != '*') kept.Append(c);
+            string result = kept.ToString().Trim().TrimEnd('.', ' ');
+            return result.Length > limit ? result.Substring(0, limit).TrimEnd('.', ' ') : result;
+        }
+        // Library mode destination: <root>\<artist>\<album>\<title> - <artist>.<ext>, from the song's own metadata.
+        // The lead artist names the folders; collaborators after a separator do not. Null when the metadata
+        // cannot name the file, so the caller keeps the download-relative fallback.
+        public static string LibraryPath(string library, byte[] json, string format) {
+            if (String.IsNullOrEmpty(library) || json.Length == 0) return null;
+            Dictionary<string, object> info = new Dictionary<string, object>();
+            try { info = new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 }.Deserialize<Dictionary<string, object>>(Encoding.UTF8.GetString(json)) ?? info; }
+            catch (ArgumentException) { return null; }
+            catch (InvalidOperationException) { return null; }
+            object artists; string first = "";
+            if (info.TryGetValue("artist", out artists) && artists is IEnumerable) {
+                foreach (object artist in (IEnumerable)artists) {
+                    var pair = artist as IList;
+                    if (pair != null && pair.Count > 0 && pair[0] is string) { first = (string)pair[0]; break; }
+                }
+            }
+            string title = Clean(Text(info, "musicName"), 100);
+            string name = Clean(first.Split(new [] { '/', ';', '、' })[0], 100);
+            string album = Clean(Text(info, "album"), 100);
+            if (title.Length == 0 || name.Length == 0) return null;
+            string dir = Path.Combine(library, name);
+            if (album.Length > 0) dir = Path.Combine(dir, album);
+            return Path.Combine(dir, title + " - " + name + format);
+        }
         public static string Mime(byte[] cover) {
             if (cover.Length >= 8 && cover[0] == 137 && Encoding.ASCII.GetString(cover, 1, 3) == "PNG") return "image/png";
             if (cover.Length >= 3 && cover[0] == 255 && cover[1] == 216) return "image/jpeg";

@@ -31,6 +31,9 @@ namespace NcmBetterDownload {
         public long heartbeat;
         public bool enabled;
         public string state = "";
+        // Library mode: songs are filed under this root by metadata and their source .ncm is cleaned up.
+        public string library;
+        public string cleanup;
         public long idle;
         public ScanRequest scan;
         public LyricsOptions lyrics;
@@ -193,6 +196,17 @@ namespace NcmBetterDownload {
                 return "歌词文件未保存";
             } finally { try { if (File.Exists(temp)) File.Delete(temp); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
         }
+        // Library mode removes the source .ncm after its output is verified.
+        // mode: "recycle" (default) sends it to the recycle bin, "delete" removes it outright, "keep" leaves it alone.
+        static string Cleanup(string source, string mode) {
+            if (mode == "keep") return "";
+            try {
+                if (!File.Exists(source)) return "";
+                if (mode == "delete") File.Delete(source);
+                else Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(source, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin, Microsoft.VisualBasic.FileIO.UICancelOption.ThrowException);
+                return File.Exists(source) ? "源文件未删除" : "";
+            } catch (Exception e) { return "源文件未删除：" + e.Message; }
+        }
         static void Finish(Job job, string state, string path, string message, string warning = "") {
             Attempts.Remove(job.id); LyricsAsked.Remove(job.id);
             Results[job.id] = new { state, output = state == "success" ? path : "", message, warning };
@@ -212,12 +226,22 @@ namespace NcmBetterDownload {
                 if (!once && !Alive()) return true;
                 CurrentJob = job.id; CurrentPath = job.source; CurrentCover = ""; CurrentFormat = ""; CurrentLyrics = false;
                 try {
+                    // Library mode deletes the source once its output is verified; a job that outlives
+                    // its source is done when the receipt stands, and only an error otherwise.
+                    if (!File.Exists(job.source)) {
+                        Receipt prior;
+                        Receipts.TryGetValue(job.source, out prior);
+                        if (prior != null && File.Exists(prior.output)) { Finish(job, "success", prior.output, "此下载已完成转换"); continue; }
+                        Failed++; Finish(job, "error", job.source, "源文件不存在。"); continue;
+                    }
                     Validate(job);
                     string signature = Signature(new FileInfo(job.source));
                     Receipt receipt;
                     Receipts.TryGetValue(job.source, out receipt);
                     if (receipt != null && receipt.signature == signature && File.Exists(receipt.output) && new FileInfo(receipt.output).Length == receipt.length) {
-                        Finish(job, "success", receipt.output, "此下载已完成转换"); continue;
+                        // A source left behind by an earlier failed cleanup gets another try here.
+                        string leftover = String.IsNullOrEmpty(control.library) ? "" : Cleanup(job.source, control.cleanup);
+                        Finish(job, "success", receipt.output, "此下载已完成转换", leftover); continue;
                     }
                     // Lyrics are online, so the plugin fetches them: ask by song ID and give it a little while before converting without.
                     string lyrics = wantLyrics && job.lyrics != null && job.lyrics.Length <= 256 * 1024 ? job.lyrics : "";
@@ -232,7 +256,7 @@ namespace NcmBetterDownload {
                     }, receipt, (format, cover) => {
                         CurrentFormat = format.TrimStart('.').ToUpperInvariant(); CurrentCover = SaveCover(job.id, cover);
                         Report("converting", "正在转换", job.source, false);
-                    }, lyrics);
+                    }, lyrics, control.library);
                     var output = new FileInfo(saved.path);
                     Receipts[job.source] = new Receipt { signature = signature, output = saved.path, length = output.Length, written = output.LastWriteTimeUtc.Ticks };
                     TryWriteJson(ReceiptPath, Receipts);
@@ -242,6 +266,8 @@ namespace NcmBetterDownload {
                     if (wantLyrics && !String.IsNullOrEmpty(job.lyricsNote)) notes.Add(job.lyricsNote);
                     CurrentLyrics = saved.lyrics;
                     if (saved.lyrics && control.lyrics.file) { string note = SaveLyricsFile(saved.path, lyrics); if (note.Length > 0) notes.Add(note); }
+                    // Library mode: once the output is verified, the source .ncm has served its purpose.
+                    if (!String.IsNullOrEmpty(control.library)) { string note = Cleanup(job.source, control.cleanup); if (note.Length > 0) notes.Add(note); }
                     string warning = String.Join("；", notes);
                     Finish(job, "success", saved.path, warning.Length > 0 ? "音频已保存；" + warning : saved.lyrics ? "音频、歌曲信息与歌词已保存" : "音频与歌曲信息已保存", warning);
                 } catch (OperationCanceledException) { return true; }
@@ -465,7 +491,7 @@ namespace NcmBetterDownload {
         // previous: the receipt of an earlier conversion of the same download; its untouched output is replaced instead of adding "(2)".
         // header: called with the audio format and embedded cover as soon as both are known.
         // lyrics: LRC text to embed with the other tags; empty for none.
-        public static Extracted Extract(string source, string target, bool embedMetadata, Func<bool> alive, string expectedSignature = null, Action<long, long> progress = null, Receipt previous = null, Action<string, byte[]> header = null, string lyrics = null) {
+        public static Extracted Extract(string source, string target, bool embedMetadata, Func<bool> alive, string expectedSignature = null, Action<long, long> progress = null, Receipt previous = null, Action<string, byte[]> header = null, string lyrics = null, string library = null) {
             string temp = null;
             try {
                 // Exclusive open refuses downloads that are still held open by the client.
@@ -502,10 +528,11 @@ namespace NcmBetterDownload {
                     else throw new InvalidDataException("无法识别的音频格式");
                     long audioStart = file.Position - head.Length;
                     if (header != null) header(format, cover);
-                    Directory.CreateDirectory(Path.GetDirectoryName(target));
-                    for (var parent = new DirectoryInfo(Path.GetDirectoryName(target)); parent != null; parent = parent.Parent)
+                    // Library mode files the song by its own metadata; without metadata the download-relative target stands.
+                    string natural = Metadata.LibraryPath(library, plainMeta, format) ?? Path.ChangeExtension(target, format);
+                    Directory.CreateDirectory(Path.GetDirectoryName(natural));
+                    for (var parent = new DirectoryInfo(Path.GetDirectoryName(natural)); parent != null; parent = parent.Parent)
                         if ((parent.Attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("输出路径包含目录链接。");
-                    string natural = Path.ChangeExtension(target, format);
                     bool replace = previous != null && previous.Intact() && Path.GetExtension(previous.output).Equals(format, StringComparison.OrdinalIgnoreCase)
                         && Path.GetDirectoryName(previous.output).Equals(Path.GetDirectoryName(natural), StringComparison.OrdinalIgnoreCase);
                     string dest = replace ? previous.output : Unique(natural);

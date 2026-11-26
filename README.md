@@ -1,3 +1,7 @@
+> **本仓库是 [xiaoming6680/NCM-BetterDownload](https://github.com/xiaoming6680/NCM-BetterDownload) 的 fork**（GPL-3.0），
+> 在其上新增「自动归档音乐库」模式：转换完成的歌曲按 `艺人\专辑\曲名 - 歌手.扩展名` 存入指定的音乐库目录，
+> 源 `.ncm` 在输出验证后移入回收站。改动清单见 [CHANGELOG.md](CHANGELOG.md)；原作者 XIAOMING6680。
+
 <div align="center">
 
 **网易云音乐版** | [QQ 音乐版](https://github.com/xiaoming6680/QQM-BetterDownload)

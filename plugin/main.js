@@ -16,6 +16,12 @@
     // Lyrics come from NetEase over the network, so they stay off until the user turns them on.
     const lyricsApi = window.NBDLyrics, fetching = new Set();
     let lyricsOn = plugin.getConfig('lyrics', false) === true, lyricsFile = plugin.getConfig('lyricsFile', false) === true, lyricsTranslation = plugin.getConfig('lyricsTranslation', false) === true;
+    // Library mode: each song is filed into <library>\<artist>\<album>, then its source NCM is removed
+    // ("recycle" by default; "delete" skips the recycle bin, "keep" leaves the source alone).
+    let library = String(plugin.getConfig('libraryRoot', 'L:\\CloudMusic') || '').replace(/[\\/]+$/, '');
+    if (!library) library = 'L:\\CloudMusic';
+    let cleanup = plugin.getConfig('cleanup', 'recycle');
+    if (!['recycle', 'delete', 'keep'].includes(cleanup)) cleanup = 'recycle';
     let stateDir = '', runtimeDir = '', controlPath = '', statusPath = '', workerPath = '', initialized = false;
     let disposed = false, busy = false, timer, detach = null, sdk = null, card = null, view = null;
     let jobs = [], serial = 0, status = null, error = '', errorAt = 0, problem = '', hint = '';
@@ -51,6 +57,9 @@
         find.dataset.busy = String(!!scan);
         find.textContent = scan ? '正在查找…' : '查找并转换';
         text('[data-scan-note]', scanNote || '找出下载目录里还没有转换的 NCM');
+        const lib = q('[data-library]');
+        if (lib && document.activeElement !== lib) lib.value = library;
+        text('[data-library-note]', '解密后存入 ' + library + '\\艺人\\专辑，源 NCM 移入回收站');
         // The sliding highlight of a segmented choice follows --index.
         const choose = (group, value) => {
             const radios = Array.from(view.querySelectorAll('[data-' + group + '] [role=radio]'));
@@ -64,7 +73,7 @@
     }
     function writeControl() {
         if (!initialized || disposed) return Promise.resolve();
-        const content = JSON.stringify({ session, enabled, heartbeat: Date.now(), state: stateDir, scan: scan ? scan.request : null, lyrics: { enabled: lyricsOn && !!lyricsApi, file: lyricsFile }, jobs: jobs.slice() }); lastWrite = Date.now();
+        const content = JSON.stringify({ session, enabled, heartbeat: Date.now(), state: stateDir, library, cleanup, scan: scan ? scan.request : null, lyrics: { enabled: lyricsOn && !!lyricsApi, file: lyricsFile }, jobs: jobs.slice() }); lastWrite = Date.now();
         // writeFile keeps non-ASCII data paths intact; writeFileText passes them through the ANSI code page.
         writes = writes.catch(() => {}).then(async () => {
             if (!disposed && !await betterncm.fs.writeFile(controlPath, new Blob([content]))) throw new Error('无法写入插件任务，请检查 BetterNCM 数据目录权限。');
@@ -335,6 +344,8 @@
         .nbd-settings [data-scan]{flex:none;font-size:13px;font-weight:600;padding:7px 14px;border-radius:9px;border:1px solid rgba(136,136,136,.35);background:rgba(136,136,136,.1);white-space:nowrap;transition:background .2s,border-color .2s,transform .15s}
         .nbd-settings [data-scan]:hover:not(:disabled){background:rgba(136,136,136,.18);border-color:rgba(136,136,136,.5)}
         .nbd-settings [data-scan][data-busy=true]::before{content:"";display:inline-block;width:10px;height:10px;margin-right:7px;vertical-align:-1px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:nbd-spin .75s linear infinite}
+        .nbd-settings [data-library]{flex:none;width:210px;font:inherit;font-size:12.5px;padding:6px 10px;border-radius:9px;border:1px solid rgba(136,136,136,.35);background:rgba(136,136,136,.1);color:inherit}
+        .nbd-settings [data-library]:focus-visible{outline:2px solid #8b7dff;outline-offset:2px}
         .nbd-settings [data-detail]{margin-top:12px;padding:10px 14px;border-left:3px solid #e5534b;border-radius:8px;background:rgba(229,83,75,.1);font-size:12.5px;word-break:break-word}.nbd-settings [data-detail]:empty{display:none}
         .nbd-settings [data-detail]:not(:empty){animation:nbd-drop .45s cubic-bezier(.2,.8,.2,1) backwards}
         .nbd-settings .nbd-section{margin:26px 0 10px;font-size:12px;font-weight:600;letter-spacing:.4px;opacity:.55}
@@ -359,9 +370,10 @@
         @keyframes nbd-pulse{50%{box-shadow:0 0 0 7px rgba(122,140,255,0)}}
         @media(prefers-reduced-motion:reduce){.nbd-settings *,.nbd-settings *::before,.nbd-settings *::after{animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
         @media(max-width:520px){.nbd-settings{padding:24px 18px}.nbd-settings .nbd-row{flex-wrap:wrap}}
-        </style><header class="nbd-head nbd-in" style="--i:0"><div class="nbd-logo">${window.NBDProgressCard.mark}</div><div><h2>BetterDownload<span class="nbd-version">v${plugin.manifest.version}</span></h2><p>下载的 NCM 自动转成音频文件，保留原音质。</p></div></header>
+        </style><header class="nbd-head nbd-in" style="--i:0"><div class="nbd-logo">${window.NBDProgressCard.mark}</div><div><h2>BetterDownload<span class="nbd-version">v${plugin.manifest.version}</span></h2><p>下载的 NCM 自动解密归档到音乐库，保留原音质。</p></div></header>
         <div class="nbd-panel nbd-in" style="--i:1"><div class="nbd-row"><span data-dot></span><div class="nbd-copy"><div data-status role="status"></div><small data-count></small></div><button class="nbd-switch" data-toggle role="switch" aria-checked="true" aria-label="启用 BetterDownload"><span></span></button></div>
-        <div class="nbd-row"><span class="nbd-glyph">${ICON.search}</span><div class="nbd-copy"><div>转换已有下载</div><small data-scan-note role="status"></small></div><button data-scan>查找并转换</button></div></div>
+        <div class="nbd-row"><span class="nbd-glyph">${ICON.search}</span><div class="nbd-copy"><div>转换已有下载</div><small data-scan-note role="status"></small></div><button data-scan>查找并转换</button></div>
+        <div class="nbd-row"><span class="nbd-glyph">${ICON.keep}</span><div class="nbd-copy"><div>音乐库位置</div><small data-library-note></small></div><input data-library spellcheck="false" aria-label="音乐库位置"></div></div>
         <div data-detail></div>
         <div class="nbd-section nbd-in" style="--i:2">歌词</div>
         <div class="nbd-panel nbd-in" style="--i:3"><div class="nbd-row"><span class="nbd-glyph">${ICON.lyrics}</span><div class="nbd-copy"><div>写入歌词</div><small data-lyrics-note></small></div><button class="nbd-switch" data-switch="lyrics" role="switch" aria-checked="false" aria-label="写入歌词"><span></span></button></div>
@@ -376,7 +388,7 @@
         <div class="nbd-segment" role="radiogroup" aria-label="停留时间" data-card-stay style="--n:3"><span class="nbd-thumb"></span><button role="radio" data-value="2000">2 秒</button><button role="radio" data-value="4000">4 秒</button><button role="radio" data-value="6000">6 秒</button></div></div></div>
         <ul class="nbd-features"><li class="nbd-in" style="--i:6"><i>${ICON.wave}</i><div><b>无损提取</b><small>直接取出 FLAC / MP3 / M4A 原始音频，不重新编码</small></div></li>
         <li class="nbd-in" style="--i:7"><i>${ICON.tag}</i><div><b>信息完整</b><small>封面、标题、歌手与专辑写入音频文件</small></div></li>
-        <li class="nbd-in" style="--i:8"><i>${ICON.keep}</i><div><b>原文件保留</b><small>输出到 VipSongsDownload\\unlock，不覆盖你已有的文件</small></div></li></ul>
+        <li class="nbd-in" style="--i:8"><i>${ICON.keep}</i><div><b>自动归档</b><small>解密后按 艺人\\专辑 存入音乐库，源 NCM 移入回收站，不覆盖已有文件</small></div></li></ul>
         <footer class="nbd-in" style="--i:9"><span>作者 XIAOMING6680</span><span data-links></span></footer>`;
         view.querySelector('[data-toggle]').onclick = async () => {
             const button = view.querySelector('[data-toggle]'); button.disabled = true;
@@ -396,6 +408,12 @@
             if (wanted() || running()) writeControl().catch(reportError);
         }; });
         view.querySelector('[data-scan]').onclick = startScan;
+        view.querySelector('[data-library]').onchange = event => {
+            const value = event.target.value.trim().replace(/[\\/]+$/, '') || 'L:\\CloudMusic';
+            library = value; plugin.setConfig('libraryRoot', value);
+            render();
+            if (wanted() || running()) writeControl().catch(reportError);
+        };
         view.querySelector('[data-preview]').onclick = preview;
         view.querySelector('[data-notify]').onclick = event => {
             const radio = event.target.closest('[role=radio]'); if (!radio) return;
