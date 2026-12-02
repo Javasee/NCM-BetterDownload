@@ -18,6 +18,31 @@ namespace NcmBetterDownload {
             string result = kept.ToString().Trim().TrimEnd('.', ' ');
             return result.Length > limit ? result.Substring(0, limit).TrimEnd('.', ' ') : result;
         }
+        // The song facts the download ledger needs to key and name a row.
+        public sealed class SongInfo {
+            public long musicId;
+            public string title = "", album = "";
+            public List<string> artists = new List<string>();
+        }
+        // Parsed from the NCM "music:" metadata; a missing or unreadable block yields empty fields.
+        public static SongInfo Info(byte[] json) {
+            var song = new SongInfo();
+            if (json == null || json.Length == 0) return song;
+            Dictionary<string, object> info = new Dictionary<string, object>();
+            try { info = new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 }.Deserialize<Dictionary<string, object>>(Encoding.UTF8.GetString(json)) ?? info; }
+            catch (ArgumentException) { return song; }
+            catch (InvalidOperationException) { return song; }
+            long id; if (Int64.TryParse(Text(info, "musicId"), out id)) song.musicId = id;
+            song.title = Text(info, "musicName");
+            song.album = Text(info, "album");
+            object artists;
+            if (info.TryGetValue("artist", out artists) && artists is IEnumerable)
+                foreach (object artist in (IEnumerable)artists) {
+                    var pair = artist as IList;
+                    if (pair != null && pair.Count > 0 && pair[0] is string) song.artists.Add((string)pair[0]);
+                }
+            return song;
+        }
         // Library mode destination: <root>\<artist>\<album>\<title> - <artist>.<ext>, from the song's own metadata.
         // The lead artist names the folders; collaborators after a separator do not. Null when the metadata
         // cannot name the file, so the caller keeps the download-relative fallback.

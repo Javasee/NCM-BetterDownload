@@ -34,6 +34,8 @@ namespace NcmBetterDownload {
         // Library mode: songs are filed under this root by metadata and their source .ncm is cleaned up.
         public string library;
         public string cleanup;
+        // The client's download ledger (webdb.dat) to keep filed songs listed as downloaded; empty = auto-detect.
+        public string webdb;
         public long idle;
         public ScanRequest scan;
         public LyricsOptions lyrics;
@@ -44,6 +46,8 @@ namespace NcmBetterDownload {
         public string output;
         public long length;
         public long written;
+        // Song facts captured at conversion time so a leftover source can still be filed into the ledger later.
+        public Metadata.SongInfo info;
         // True while the output is still exactly the file the worker wrote.
         public bool Intact() {
             if (String.IsNullOrEmpty(output) || !File.Exists(output)) return false;
@@ -55,6 +59,7 @@ namespace NcmBetterDownload {
         public string path = "";
         public string warning = "";
         public bool lyrics;
+        public Metadata.SongInfo info;
     }
     public static class Worker {
         static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = 16 * 1024 * 1024 };
@@ -139,6 +144,25 @@ namespace NcmBetterDownload {
             int vip = Array.FindIndex(parts, p => p.Equals("VipSongsDownload", StringComparison.OrdinalIgnoreCase));
             if (vip < 1 || vip >= parts.Length - 1 || parts.Skip(vip + 1).Take(parts.Length - vip - 2).Any(p => p.Equals("unlock", StringComparison.OrdinalIgnoreCase))) return null;
             return String.Join(Path.DirectorySeparatorChar.ToString(), parts.Take(vip + 1).Concat(new [] { "unlock" }).Concat(parts.Skip(vip + 1)));
+        }
+        // The download root is the parent of VipSongsDownload; the ledger's paths live under it.
+        static string DownloadRoot(string source) {
+            var parts = Full(source).Split(Path.DirectorySeparatorChar);
+            int vip = Array.FindIndex(parts, p => p.Equals("VipSongsDownload", StringComparison.OrdinalIgnoreCase));
+            return vip > 0 ? String.Join(Path.DirectorySeparatorChar.ToString(), parts.Take(vip)) : null;
+        }
+        static string RelativeToDownloadRoot(string source, string output) {
+            string root = DownloadRoot(source);
+            if (root == null) return null;
+            string path = Full(output);
+            return path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ? path.Substring(root.Length + 1) : null;
+        }
+        // Files the song into the client's download ledger once its source .ncm is gone, so the
+        // client keeps listing it as downloaded and plays the filed audio instead of re-downloading.
+        static string LedgerNote(Control control, string source, string output, Metadata.SongInfo info) {
+            if (String.IsNullOrEmpty(control.library) || File.Exists(source)) return "";
+            string webdb = String.IsNullOrEmpty(control.webdb) ? Ledger.DefaultPath() : control.webdb;
+            return Ledger.Sync(webdb, info, RelativeToDownloadRoot(source, output), new FileInfo(output).Length, Path.GetExtension(output).TrimStart('.'));
         }
         public static void Validate(Job job) {
             if (String.IsNullOrEmpty(job.id) || String.IsNullOrEmpty(job.source) || !Path.IsPathRooted(job.source) || !Path.IsPathRooted(job.target)) throw new InvalidDataException("无效的下载任务。");
@@ -240,8 +264,12 @@ namespace NcmBetterDownload {
                     Receipts.TryGetValue(job.source, out receipt);
                     if (receipt != null && receipt.signature == signature && File.Exists(receipt.output) && new FileInfo(receipt.output).Length == receipt.length) {
                         // A source left behind by an earlier failed cleanup gets another try here.
-                        string leftover = String.IsNullOrEmpty(control.library) ? "" : Cleanup(job.source, control.cleanup);
-                        Finish(job, "success", receipt.output, "此下载已完成转换", leftover); continue;
+                        var retryNotes = new List<string>();
+                        if (!String.IsNullOrEmpty(control.library)) {
+                            string note = Cleanup(job.source, control.cleanup); if (note.Length > 0) retryNotes.Add(note);
+                            note = LedgerNote(control, job.source, receipt.output, receipt.info); if (note.Length > 0) retryNotes.Add(note);
+                        }
+                        Finish(job, "success", receipt.output, "此下载已完成转换", String.Join("；", retryNotes)); continue;
                     }
                     // Lyrics are online, so the plugin fetches them: ask by song ID and give it a little while before converting without.
                     string lyrics = wantLyrics && job.lyrics != null && job.lyrics.Length <= 256 * 1024 ? job.lyrics : "";
@@ -258,7 +286,7 @@ namespace NcmBetterDownload {
                         Report("converting", "正在转换", job.source, false);
                     }, lyrics, control.library);
                     var output = new FileInfo(saved.path);
-                    Receipts[job.source] = new Receipt { signature = signature, output = saved.path, length = output.Length, written = output.LastWriteTimeUtc.Ticks };
+                    Receipts[job.source] = new Receipt { signature = signature, output = saved.path, length = output.Length, written = output.LastWriteTimeUtc.Ticks, info = saved.info };
                     TryWriteJson(ReceiptPath, Receipts);
                     Converted++;
                     var notes = new List<string>();
@@ -267,7 +295,10 @@ namespace NcmBetterDownload {
                     CurrentLyrics = saved.lyrics;
                     if (saved.lyrics && control.lyrics.file) { string note = SaveLyricsFile(saved.path, lyrics); if (note.Length > 0) notes.Add(note); }
                     // Library mode: once the output is verified, the source .ncm has served its purpose.
-                    if (!String.IsNullOrEmpty(control.library)) { string note = Cleanup(job.source, control.cleanup); if (note.Length > 0) notes.Add(note); }
+                    if (!String.IsNullOrEmpty(control.library)) {
+                        string note = Cleanup(job.source, control.cleanup); if (note.Length > 0) notes.Add(note);
+                        note = LedgerNote(control, job.source, saved.path, saved.info); if (note.Length > 0) notes.Add(note);
+                    }
                     string warning = String.Join("；", notes);
                     Finish(job, "success", saved.path, warning.Length > 0 ? "音频已保存；" + warning : saved.lyrics ? "音频、歌曲信息与歌词已保存" : "音频与歌曲信息已保存", warning);
                 } catch (OperationCanceledException) { return true; }
@@ -563,7 +594,7 @@ namespace NcmBetterDownload {
                         File.Move(temp, dest);
                     }
                     temp = null;
-                    return new Extracted { path = dest, warning = String.Join("；", notes), lyrics = withLyrics };
+                    return new Extracted { path = dest, warning = String.Join("；", notes), lyrics = withLyrics, info = Metadata.Info(plainMeta) };
                 }
             } finally { if (temp != null && File.Exists(temp)) File.Delete(temp); }
         }
