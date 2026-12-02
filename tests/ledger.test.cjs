@@ -64,3 +64,16 @@ test('账本不可写时转换照常完成并提示', t => {
     assert.equal(s.status().results['job-1'].state, 'success');
     assert.match(s.status().results['job-1'].warning, /账本/);
 });
+test('复用 web_track 缓存的封面、专辑号与 privilege 写进账本卡片', t => {
+    const s = setup(t);
+    const card = JSON.stringify({ id: 1234567, name: '合成测试', artists: [{ name: '测试歌手', id: 1 }], album: { id: 6, name: '测试专辑', picId: 'p1', picUrl: 'http://img/x.jpg' }, duration: 1234, privilege: { flag: 260 } });
+    assert.equal(s.query('CREATE TABLE web_track (tid INTEGER NOT NULL, version INTEGER NOT NULL DEFAULT 0, track TEXT NOT NULL DEFAULT "", PRIMARY KEY (tid))'), '');
+    assert.equal(s.query("INSERT INTO web_track (tid, version, track) VALUES (1234567, 0, '" + card.replace(/'/g, "''") + "')"), '');
+    s.job('song.ncm', fixture(audio('mp3')));
+    assert.equal(s.run().status, 0);
+    const jsonStr = s.query('SELECT jsonStr FROM offlineTrack');
+    assert.match(jsonStr, /"picUrl":"http:\/\/img\/x\.jpg"/);
+    assert.match(jsonStr, /"albumId":"album6"/);
+    assert.match(jsonStr, /"privilege":\{"flag":260\}/);
+    assert.match(jsonStr, /"duration":1234/);
+});

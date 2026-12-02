@@ -268,7 +268,7 @@
         runtimeDir = stateDir + '/' + runtime;
         if (!await betterncm.fs.mkdir(runtimeDir)) throw new Error('无法创建插件数据目录。');
         controlPath = runtimeDir + '/control.json'; statusPath = runtimeDir + '/status.json'; workerPath = runtimeDir + '/worker.exe';
-        for (const name of ['worker.exe', 'TagLibSharp.dll']) {
+        for (const name of ['worker.exe', 'TagLibSharp.dll', 'sqlite3.exe']) {
             if (!await betterncm.fs.exists(runtimeDir + '/' + name)) {
                 if (!await betterncm.fs.exists(base + '/' + name)) throw new Error('插件包不完整：缺少 ' + name);
                 const binary = await betterncm.fs.readFile(base + '/' + name);

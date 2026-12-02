@@ -21,8 +21,10 @@ namespace NcmBetterDownload {
         // The song facts the download ledger needs to key and name a row.
         public sealed class SongInfo {
             public long musicId;
-            public string title = "", album = "";
+            public string title = "", album = "", albumPic = "";
+            public long duration;
             public List<string> artists = new List<string>();
+            public List<string> artistIds = new List<string>();
         }
         // Parsed from the NCM "music:" metadata; a missing or unreadable block yields empty fields.
         public static SongInfo Info(byte[] json) {
@@ -33,13 +35,18 @@ namespace NcmBetterDownload {
             catch (ArgumentException) { return song; }
             catch (InvalidOperationException) { return song; }
             long id; if (Int64.TryParse(Text(info, "musicId"), out id)) song.musicId = id;
+            if (Int64.TryParse(Text(info, "duration"), out id)) song.duration = id;
             song.title = Text(info, "musicName");
             song.album = Text(info, "album");
+            song.albumPic = Text(info, "albumPic");
             object artists;
             if (info.TryGetValue("artist", out artists) && artists is IEnumerable)
                 foreach (object artist in (IEnumerable)artists) {
                     var pair = artist as IList;
-                    if (pair != null && pair.Count > 0 && pair[0] is string) song.artists.Add((string)pair[0]);
+                    if (pair != null && pair.Count > 0 && pair[0] is string) {
+                        song.artists.Add((string)pair[0]);
+                        song.artistIds.Add(pair.Count > 1 && pair[1] != null ? Convert.ToString(pair[1]) : "0");
+                    }
                 }
             return song;
         }
