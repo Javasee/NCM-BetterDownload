@@ -276,6 +276,7 @@
             }
         }
         try { links = JSON.parse(await betterncm.fs.readFileText(base + '/release.json')); } catch (_) {}
+        installFileDeletedShield();
         if (disposed) return;
         card = window.NBDProgressCard({ openFolder: async target => {
             const folder = hook.normalize(target);
@@ -286,6 +287,19 @@
         initialized = true; subscribe(); render(); renderLinks();
         setTimeout(() => removeOldRuntimes(runtime), 20000);
         wake();
+    }
+    // The client's bookkeeping removes a song from its in-memory "downloaded" map the moment a
+    // file under the download directory disappears (the native side emits storage filedeleted,
+    // whose handler queues {remove, path} entries). Library mode recycles the source .ncm on
+    // purpose, so that event is swallowed here: the badge then stays for the whole session and
+    // the ledger stays authoritative from the next start. The cost: a song the user deletes by
+    // hand lingers in the client's bookkeeping until the next start reconciles it.
+    function installFileDeletedShield() {
+        const bridge = window.legacyNativeCmder;
+        if (!bridge || typeof bridge.overwriteRegisterCall !== 'function') return;
+        const swallow = () => {};
+        for (const prefix of ['storage', 'file', 'download', 'app', ''])
+            try { bridge.overwriteRegisterCall('filedeleted', prefix, swallow); } catch (_) {}
     }
     function renderLinks() {
         if (!view) return;
