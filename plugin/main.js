@@ -286,6 +286,9 @@
         initialized = true; subscribe(); render(); renderLinks();
         setTimeout(() => removeOldRuntimes(runtime), 20000);
         wake();
+        // One unconditional launch per client session: queued source cleanups must run even when
+        // no download starts the worker. The worker exits on its own once idle.
+        launch().catch(() => {});
     }
     function renderLinks() {
         if (!view) return;

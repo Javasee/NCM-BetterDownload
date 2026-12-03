@@ -41,6 +41,10 @@ namespace NcmBetterDownload {
         public LyricsOptions lyrics;
         public Job[] jobs = new Job[0];
     }
+    public sealed class PendingEntry {
+        public string session = "";
+        public string path = "";
+    }
     public sealed class Receipt {
         public string signature;
         public string output;
@@ -231,22 +235,30 @@ namespace NcmBetterDownload {
                 return File.Exists(source) ? "源文件未删除" : "";
             } catch (Exception e) { return "源文件未删除：" + e.Message; }
         }
-        // The source .ncm is removed at the NEXT worker start, never mid-session: the client's
+        // The source .ncm is removed at the NEXT CLIENT SESSION, never mid-session: the client's
         // in-memory bookkeeping reconciles by the source path, so deleting it right away flips
         // the song's "downloaded" badge off and leaves its play path stale until restart. The
         // ledger row is rewritten immediately, so from the next start everything points at the
-        // filed audio and the queued sources can go.
-        static string DeferCleanup(string source, string mode) {
-            if (mode == "keep") return "";
+        // filed audio and the queued sources can go. Entries carry the session that queued them:
+        // a worker restarting mid-session must not touch this session's sources.
+        static List<PendingEntry> ReadPending() {
+            if (!File.Exists(PendingPath)) return new List<PendingEntry>();
+            string text = File.ReadAllText(PendingPath, Utf8);
+            try { return Json.Deserialize<List<PendingEntry>>(text) ?? new List<PendingEntry>(); }
+            catch (Exception) {
+                // Entries queued before sessions were recorded.
+                try { return (Json.Deserialize<List<string>>(text) ?? new List<string>()).Select(p => new PendingEntry { path = p }).ToList(); }
+                catch (Exception) { return new List<PendingEntry>(); }
+            }
+        }
+        static string DeferCleanup(string source, string mode, string session) {
+            if (mode == "keep" || !File.Exists(source)) return "";
             try {
-                var list = new List<string>();
-                try {
-                    if (File.Exists(PendingPath)) list = Json.Deserialize<List<string>>(File.ReadAllText(PendingPath, Utf8)) ?? list;
-                } catch (Exception) { list = new List<string>(); }
-                if (!list.Contains(source, StringComparer.OrdinalIgnoreCase)) {
-                    list.Add(source);
-                    TryWriteJson(PendingPath, list);
-                }
+                var list = ReadPending();
+                // A re-download supersedes an older entry for the same source.
+                list.RemoveAll(e => e.path == source);
+                list.Add(new PendingEntry { session = session, path = source });
+                TryWriteJson(PendingPath, list);
                 return "";
             } catch (Exception e) { return "源文件待清理：" + e.Message; }
         }
@@ -255,12 +267,12 @@ namespace NcmBetterDownload {
         static void ProcessPendingCleanup(Control control) {
             try {
                 if (!File.Exists(PendingPath)) return;
-                var list = Json.Deserialize<List<string>>(File.ReadAllText(PendingPath, Utf8)) ?? new List<string>();
-                var left = new List<string>();
-                foreach (string source in list) {
-                    if (control.cleanup == "keep") { left.Add(source); continue; }
-                    string note = Cleanup(source, control.cleanup);
-                    if (note.Length > 0 && File.Exists(source)) left.Add(source);
+                var list = ReadPending();
+                var left = new List<PendingEntry>();
+                foreach (var entry in list) {
+                    if (control.cleanup == "keep" || entry.session == control.session) { left.Add(entry); continue; }
+                    string note = Cleanup(entry.path, control.cleanup);
+                    if (note.Length > 0 && File.Exists(entry.path)) left.Add(entry);
                 }
                 if (left.Count > 0) TryWriteJson(PendingPath, left);
                 else try { File.Delete(PendingPath); } catch (IOException) { } catch (UnauthorizedAccessException) { }
@@ -301,7 +313,7 @@ namespace NcmBetterDownload {
                         // A source left behind by an earlier version gets queued again.
                         var retryNotes = new List<string>();
                         if (!String.IsNullOrEmpty(control.library)) {
-                            string note = DeferCleanup(job.source, control.cleanup); if (note.Length > 0) retryNotes.Add(note);
+                            string note = DeferCleanup(job.source, control.cleanup, control.session); if (note.Length > 0) retryNotes.Add(note);
                             note = LedgerNote(control, job.source, receipt.output, receipt.info); if (note.Length > 0) retryNotes.Add(note);
                         }
                         Finish(job, "success", receipt.output, "此下载已完成转换", String.Join("；", retryNotes)); continue;
@@ -330,9 +342,9 @@ namespace NcmBetterDownload {
                     CurrentLyrics = saved.lyrics;
                     if (saved.lyrics && control.lyrics.file) { string note = SaveLyricsFile(saved.path, lyrics); if (note.Length > 0) notes.Add(note); }
                     // Library mode: the ledger row is rewritten now; the source .ncm joins the
-                    // cleanup queue and is removed at the next start (see DeferCleanup).
+                    // cleanup queue and is removed at the next client session (see DeferCleanup).
                     if (!String.IsNullOrEmpty(control.library)) {
-                        string note = DeferCleanup(job.source, control.cleanup); if (note.Length > 0) notes.Add(note);
+                        string note = DeferCleanup(job.source, control.cleanup, control.session); if (note.Length > 0) notes.Add(note);
                         note = LedgerNote(control, job.source, saved.path, saved.info); if (note.Length > 0) notes.Add(note);
                     }
                     string warning = String.Join("；", notes);

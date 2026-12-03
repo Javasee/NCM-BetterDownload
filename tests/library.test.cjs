@@ -43,23 +43,25 @@ for (const ext of ['flac', 'mp3', 'm4a']) test('library: ' + ext + ' is filed by
     const output = path.join(s.library, '测试歌手', '测试专辑', '合成测试 - 测试歌手.' + ext);
     assert.ok(fs.existsSync(output), output);
     // Deferred cleanup: the source stays for the session (the client's badge reconciles by its
-    // path) and is removed at the next start.
-    assert.ok(fs.existsSync(source), 'source NCM kept until the next start');
+    // path) and is removed at the next client session.
+    assert.ok(fs.existsSync(source), 'source NCM kept until the next session');
     assert.equal(s.status().results['job-1'].output, output);
     assert.equal(s.status().results['job-1'].state, 'success');
-    // The next start cleans up and reports the job complete from its receipt.
+    // The next session cleans up and reports the job complete from its receipt.
+    s.config.session = 'next-session'; s.save();
     assert.equal(s.run().status, 0);
-    assert.ok(!fs.existsSync(source), 'source NCM cleaned up at next start');
+    assert.ok(!fs.existsSync(source), 'source NCM cleaned up at next session');
     assert.equal(s.status().results['job-1'].message, '此下载已完成转换');
 });
 test('library: songs without metadata fall back to the download-relative folder, still cleaning up', t => {
     const s = setup(t), source = s.job('歌曲.ncm', fixture(audio('mp3'), { metadata: false, cover: Buffer.alloc(0) }));
     assert.equal(s.run().status, 0, JSON.stringify(s.status()));
     assert.ok(fs.existsSync(path.join(s.input, 'unlock', '歌曲.mp3')), 'fallback output');
-    assert.ok(fs.existsSync(source), 'source NCM kept until the next start');
+    assert.ok(fs.existsSync(source), 'source NCM kept until the next session');
     assert.ok(!fs.existsSync(s.library), 'no library folders invented without metadata');
+    s.config.session = 'next-session'; s.save();
     assert.equal(s.run().status, 0);
-    assert.ok(!fs.existsSync(source), 'source NCM cleaned up at next start');
+    assert.ok(!fs.existsSync(source), 'source NCM cleaned up at next session');
 });
 test('library: cleanup mode "keep" leaves the source alone', t => {
     const s = setup(t, 'keep'), source = s.job('歌曲.ncm', fixture(audio('flac')));
