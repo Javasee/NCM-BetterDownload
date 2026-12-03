@@ -70,7 +70,7 @@ namespace NcmBetterDownload {
         // Job ID → when its lyrics were first asked for, and the song ID they were asked by.
         static readonly Dictionary<string, KeyValuePair<DateTime, string>> LyricsAsked = new Dictionary<string, KeyValuePair<DateTime, string>>();
         static Dictionary<string, Receipt> Receipts = new Dictionary<string, Receipt>(StringComparer.OrdinalIgnoreCase);
-        static string ControlPath, StatusPath, ReceiptPath, Session, ScanId;
+        static string ControlPath, StatusPath, ReceiptPath, PendingPath, Session, ScanId;
         static int Converted, Failed;
         static DateTime LastStatus, LastAlive, LastControlAt, LastBusy;
         static Control LastControl;
@@ -157,10 +157,10 @@ namespace NcmBetterDownload {
             string path = Full(output);
             return path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ? path.Substring(root.Length + 1) : null;
         }
-        // Files the song into the client's download ledger once its source .ncm is gone, so the
-        // client keeps listing it as downloaded and plays the filed audio instead of re-downloading.
+        // Files the song into the client's download ledger so the client keeps listing it as
+        // downloaded and plays the filed audio instead of re-downloading.
         static string LedgerNote(Control control, string source, string output, Metadata.SongInfo info) {
-            if (String.IsNullOrEmpty(control.library) || File.Exists(source)) return "";
+            if (String.IsNullOrEmpty(control.library)) return "";
             string webdb = String.IsNullOrEmpty(control.webdb) ? Ledger.DefaultPath() : control.webdb;
             return Ledger.Sync(webdb, info, RelativeToDownloadRoot(source, output), new FileInfo(output).Length, Path.GetExtension(output).TrimStart('.'));
         }
@@ -231,6 +231,41 @@ namespace NcmBetterDownload {
                 return File.Exists(source) ? "源文件未删除" : "";
             } catch (Exception e) { return "源文件未删除：" + e.Message; }
         }
+        // The source .ncm is removed at the NEXT worker start, never mid-session: the client's
+        // in-memory bookkeeping reconciles by the source path, so deleting it right away flips
+        // the song's "downloaded" badge off and leaves its play path stale until restart. The
+        // ledger row is rewritten immediately, so from the next start everything points at the
+        // filed audio and the queued sources can go.
+        static string DeferCleanup(string source, string mode) {
+            if (mode == "keep") return "";
+            try {
+                var list = new List<string>();
+                try {
+                    if (File.Exists(PendingPath)) list = Json.Deserialize<List<string>>(File.ReadAllText(PendingPath, Utf8)) ?? list;
+                } catch (Exception) { list = new List<string>(); }
+                if (!list.Contains(source, StringComparer.OrdinalIgnoreCase)) {
+                    list.Add(source);
+                    TryWriteJson(PendingPath, list);
+                }
+                return "";
+            } catch (Exception e) { return "源文件待清理：" + e.Message; }
+        }
+        // Runs at startup, before any job: the client rebuilds its bookkeeping from the ledger
+        // (rows now point at the filed audio), so deleting the queued sources here is invisible.
+        static void ProcessPendingCleanup(Control control) {
+            try {
+                if (!File.Exists(PendingPath)) return;
+                var list = Json.Deserialize<List<string>>(File.ReadAllText(PendingPath, Utf8)) ?? new List<string>();
+                var left = new List<string>();
+                foreach (string source in list) {
+                    if (control.cleanup == "keep") { left.Add(source); continue; }
+                    string note = Cleanup(source, control.cleanup);
+                    if (note.Length > 0 && File.Exists(source)) left.Add(source);
+                }
+                if (left.Count > 0) TryWriteJson(PendingPath, left);
+                else try { File.Delete(PendingPath); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            } catch (Exception) { }
+        }
         static void Finish(Job job, string state, string path, string message, string warning = "") {
             Attempts.Remove(job.id); LyricsAsked.Remove(job.id);
             Results[job.id] = new { state, output = state == "success" ? path : "", message, warning };
@@ -263,10 +298,10 @@ namespace NcmBetterDownload {
                     Receipt receipt;
                     Receipts.TryGetValue(job.source, out receipt);
                     if (receipt != null && receipt.signature == signature && File.Exists(receipt.output) && new FileInfo(receipt.output).Length == receipt.length) {
-                        // A source left behind by an earlier failed cleanup gets another try here.
+                        // A source left behind by an earlier version gets queued again.
                         var retryNotes = new List<string>();
                         if (!String.IsNullOrEmpty(control.library)) {
-                            string note = Cleanup(job.source, control.cleanup); if (note.Length > 0) retryNotes.Add(note);
+                            string note = DeferCleanup(job.source, control.cleanup); if (note.Length > 0) retryNotes.Add(note);
                             note = LedgerNote(control, job.source, receipt.output, receipt.info); if (note.Length > 0) retryNotes.Add(note);
                         }
                         Finish(job, "success", receipt.output, "此下载已完成转换", String.Join("；", retryNotes)); continue;
@@ -294,9 +329,10 @@ namespace NcmBetterDownload {
                     if (wantLyrics && !String.IsNullOrEmpty(job.lyricsNote)) notes.Add(job.lyricsNote);
                     CurrentLyrics = saved.lyrics;
                     if (saved.lyrics && control.lyrics.file) { string note = SaveLyricsFile(saved.path, lyrics); if (note.Length > 0) notes.Add(note); }
-                    // Library mode: once the output is verified, the source .ncm has served its purpose.
+                    // Library mode: the ledger row is rewritten now; the source .ncm joins the
+                    // cleanup queue and is removed at the next start (see DeferCleanup).
                     if (!String.IsNullOrEmpty(control.library)) {
-                        string note = Cleanup(job.source, control.cleanup); if (note.Length > 0) notes.Add(note);
+                        string note = DeferCleanup(job.source, control.cleanup); if (note.Length > 0) notes.Add(note);
                         note = LedgerNote(control, job.source, saved.path, saved.info); if (note.Length > 0) notes.Add(note);
                     }
                     string warning = String.Join("；", notes);
@@ -394,7 +430,9 @@ namespace NcmBetterDownload {
                     if (!once && !Alive(initial)) return 0;
                     Directory.CreateDirectory(initial.state);
                     ReceiptPath = Path.Combine(initial.state, "receipts-v3.json");
+                    PendingPath = Path.Combine(initial.state, "pending-cleanup.json");
                     LoadReceipts();
+                    ProcessPendingCleanup(initial);
                     Report("ready", "已就绪，等待下载完成");
                     LastBusy = DateTime.UtcNow;
                     string reason = "插件已关闭";

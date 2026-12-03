@@ -14,7 +14,16 @@ function setup(t, cleanup = 'delete') {
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     const input = path.join(root, 'VipSongsDownload'), state = path.join(root, 'state'), library = path.join(root, 'library');
     fs.mkdirSync(input);
-    const config = { state, jobs: [], enabled: true, session: 'test', heartbeat: Date.now(), library, cleanup };
+    // Pin the ledger to a scratch database: without this the worker falls back to the real
+    // client database and test rows land in the user's download ledger.
+    const webdb = path.join(root, 'webdb.dat');
+    const sqlite = path.resolve('plugin/sqlite3.exe');
+    const schema = [
+        'CREATE TABLE web_offline_track (id VARCHAR(40) NOT NULL, type INT NULL, type_extra BIGINT NULL, track_id BIGINT NULL, detail TEXT NULL, size INT NULL, dfsid BIGINT NULL, bitrate INT NULL, state INT NULL, download_time INT NULL, complete_time INT NULL, source_href TEXT NULL, source_text TEXT NULL, source_extra TEXT NULL, album_id VARCHAR(40) NULL, relative_path TEXT NULL, track_name TEXT NULL, artist_name TEXT NULL, album_name TEXT NULL, id3_state INT DEFAULT 0, real_suffix TEXT DEFAULT "", file_type INT NOT NULL DEFAULT 0, PRIMARY KEY (id))',
+        'CREATE TABLE offlineTrack (type VARCHAR(40) NOT NULL DEFAULT "", state BIGINT NULL, completeTime BIGINT NULL, newRelativePath VARCHAR(40) NOT NULL DEFAULT "", trackName VARCHAR(40) NOT NULL DEFAULT "", artistName VARCHAR(40) NOT NULL DEFAULT "", albumName VARCHAR(40) NOT NULL DEFAULT "", size BIGINT NULL, id VARCHAR(40) NOT NULL, jsonStr TEXT NULL, PRIMARY KEY (id))'
+    ].join(';\n');
+    assert.equal(spawnSync(sqlite, [webdb, schema], { encoding: 'utf8', timeout: 15000 }).status, 0);
+    const config = { state, jobs: [], enabled: true, session: 'test', heartbeat: Date.now(), library, cleanup, webdb };
     const control = path.join(root, 'control.json');
     const save = () => fs.writeFileSync(control, JSON.stringify(config)); save();
     const run = () => spawnSync(worker, ['--once', control], { encoding: 'utf8', timeout: 30000, windowsHide: true });
@@ -28,24 +37,29 @@ function setup(t, cleanup = 'delete') {
     const status = () => JSON.parse(fs.readFileSync(path.join(root, 'status.json')));
     return { root, input, state, library, config, control, save, run, job, status };
 }
-for (const ext of ['flac', 'mp3', 'm4a']) test('library: ' + ext + ' is filed by metadata and the source is removed', t => {
+for (const ext of ['flac', 'mp3', 'm4a']) test('library: ' + ext + ' is filed by metadata and the source is removed at next start', t => {
     const s = setup(t), source = s.job('歌手/歌曲.ncm', fixture(audio(ext)));
     assert.equal(s.run().status, 0, JSON.stringify(s.status()));
     const output = path.join(s.library, '测试歌手', '测试专辑', '合成测试 - 测试歌手.' + ext);
     assert.ok(fs.existsSync(output), output);
-    assert.ok(!fs.existsSync(source), 'source NCM cleaned up');
+    // Deferred cleanup: the source stays for the session (the client's badge reconciles by its
+    // path) and is removed at the next start.
+    assert.ok(fs.existsSync(source), 'source NCM kept until the next start');
     assert.equal(s.status().results['job-1'].output, output);
     assert.equal(s.status().results['job-1'].state, 'success');
-    // Running again converts nothing new: the source is gone and the receipt is complete.
+    // The next start cleans up and reports the job complete from its receipt.
     assert.equal(s.run().status, 0);
+    assert.ok(!fs.existsSync(source), 'source NCM cleaned up at next start');
     assert.equal(s.status().results['job-1'].message, '此下载已完成转换');
 });
 test('library: songs without metadata fall back to the download-relative folder, still cleaning up', t => {
     const s = setup(t), source = s.job('歌曲.ncm', fixture(audio('mp3'), { metadata: false, cover: Buffer.alloc(0) }));
     assert.equal(s.run().status, 0, JSON.stringify(s.status()));
     assert.ok(fs.existsSync(path.join(s.input, 'unlock', '歌曲.mp3')), 'fallback output');
-    assert.ok(!fs.existsSync(source), 'source NCM cleaned up even on the fallback route');
+    assert.ok(fs.existsSync(source), 'source NCM kept until the next start');
     assert.ok(!fs.existsSync(s.library), 'no library folders invented without metadata');
+    assert.equal(s.run().status, 0);
+    assert.ok(!fs.existsSync(source), 'source NCM cleaned up at next start');
 });
 test('library: cleanup mode "keep" leaves the source alone', t => {
     const s = setup(t, 'keep'), source = s.job('歌曲.ncm', fixture(audio('flac')));
