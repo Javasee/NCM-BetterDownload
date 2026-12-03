@@ -276,6 +276,7 @@
             }
         }
         try { links = JSON.parse(await betterncm.fs.readFileText(base + '/release.json')); } catch (_) {}
+        shieldFile = stateDir + '/filedeleted-debug.log';
         installFileDeletedShield();
         if (disposed) return;
         card = window.NBDProgressCard({ openFolder: async target => {
@@ -294,12 +295,31 @@
     // purpose, so that event is swallowed here: the badge then stays for the whole session and
     // the ledger stays authoritative from the next start. The cost: a song the user deletes by
     // hand lingers in the client's bookkeeping until the next start reconciles it.
+    // The store may register its handler after us, so the shield is re-asserted on a timer, and
+    // an appended spy logs what actually arrives to filedeleted-debug.log for diagnosis.
+    const SHIELD_PREFIXES = ['storage', 'file', 'download', 'app', 'local', 'filesystem', 'fs', 'offline', 'track', 'main', ''];
+    let shieldLog = [], shieldTimer = null, shieldFile = '';
+    function logShield(message) {
+        shieldLog.push(new Date().toISOString().slice(11, 19) + ' ' + message);
+        if (shieldLog.length > 200) shieldLog.shift();
+        if (shieldFile && window.betterncm && betterncm.fs && betterncm.fs.writeFile)
+            betterncm.fs.writeFile(shieldFile, shieldLog.join('\n')).catch(() => {});
+    }
     function installFileDeletedShield() {
         const bridge = window.legacyNativeCmder;
-        if (!bridge || typeof bridge.overwriteRegisterCall !== 'function') return;
-        const swallow = () => {};
-        for (const prefix of ['storage', 'file', 'download', 'app', ''])
-            try { bridge.overwriteRegisterCall('filedeleted', prefix, swallow); } catch (_) {}
+        if (!bridge) { logShield('bridge missing'); return; }
+        const swallow = (...args) => logShield('swallowed: ' + JSON.stringify(args));
+        for (const prefix of SHIELD_PREFIXES) {
+            try { bridge.appendRegisterCall('filedeleted', prefix, (...a) => logShield('OBSERVED@' + JSON.stringify(prefix) + ': ' + JSON.stringify(a))); } catch (_) {}
+        }
+        const assert = () => {
+            for (const prefix of SHIELD_PREFIXES)
+                try { if (bridge.overwriteRegisterCall) bridge.overwriteRegisterCall('filedeleted', prefix, swallow); } catch (e) { logShield('overwrite ' + JSON.stringify(prefix) + ' failed: ' + e); }
+        };
+        assert();
+        if (shieldTimer) clearInterval(shieldTimer);
+        shieldTimer = setInterval(assert, 3000);
+        logShield('shield installed; bridge methods: ' + ['overwriteRegisterCall', 'appendRegisterCall', 'removeRegisterCall', 'triggerRegisterCall', 'call'].filter(k => typeof bridge[k] === 'function').join(','));
     }
     function renderLinks() {
         if (!view) return;
